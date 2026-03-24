@@ -9,13 +9,14 @@ import asyncio
 import json
 import logging
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
+from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, status
 from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.db.database import get_db
 from backend.db.models import GsoJob, GsoPresentation, GsoUser
+from backend.deps import get_current_user
 from backend.schemas.presentation import ParsedPresentation
 from backend.services.google_slides import GoogleSlidesClient
 from backend.services.slide_parser import parse_presentation
@@ -28,8 +29,6 @@ router = APIRouter(prefix="/api/slides", tags=["slides"])
 
 class ImportRequest(BaseModel):
     google_presentation_id: str
-    access_token: str
-    user_id: str
 
 
 class ImportResponse(BaseModel):
@@ -44,20 +43,14 @@ class ImportResponse(BaseModel):
 async def import_presentation(
     body: ImportRequest,
     background_tasks: BackgroundTasks,
+    current_user: GsoUser = Depends(get_current_user),
+    authorization: str = Header(...),
     db: AsyncSession = Depends(get_db),
 ) -> ImportResponse:
     """Import a Google Slides presentation and kick off background analysis."""
+    access_token = authorization.removeprefix("Bearer ")
 
-    # Verify user exists
-    user = await db.get(GsoUser, body.user_id)
-    if not user:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="User not found. Call /api/auth/token first.",
-        )
-
-    # Fetch from Google Slides API
-    client = GoogleSlidesClient(body.access_token)
+    client = GoogleSlidesClient(access_token)
     try:
         raw = await asyncio.get_event_loop().run_in_executor(
             None, client.get_presentation, body.google_presentation_id
@@ -71,9 +64,8 @@ async def import_presentation(
 
     parsed: ParsedPresentation = parse_presentation(raw)
 
-    # Persist presentation
     presentation = GsoPresentation(
-        owner_id=body.user_id,
+        owner_id=current_user.id,
         google_presentation_id=body.google_presentation_id,
         title=parsed.title,
         slide_count=parsed.slide_count,
@@ -82,20 +74,14 @@ async def import_presentation(
     db.add(presentation)
     await db.flush()
 
-    # Create analysis job
     job = GsoJob(presentation_id=presentation.id, status="pending")
     db.add(job)
     await db.flush()
 
-    # Fire background analysis
     background_tasks.add_task(run_analysis_job, job.id, presentation.id)
 
-    logger.info(
-        "Imported presentation %s (%d slides), job %s queued",
-        presentation.id,
-        parsed.slide_count,
-        job.id,
-    )
+    logger.info("Imported presentation %s (%d slides), job %s queued",
+                presentation.id, parsed.slide_count, job.id)
 
     return ImportResponse(
         presentation_id=presentation.id,

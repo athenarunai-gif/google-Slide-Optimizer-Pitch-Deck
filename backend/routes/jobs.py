@@ -14,7 +14,8 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.db.database import get_db
-from backend.db.models import GsoAnalysisResult, GsoJob
+from backend.db.models import GsoAnalysisResult, GsoJob, GsoPresentation, GsoUser
+from backend.deps import get_current_user
 from backend.schemas.jobs import JobStatus
 
 logger = logging.getLogger(__name__)
@@ -30,15 +31,18 @@ class JobDetailResponse(BaseModel):
 @router.get("/{job_id}", response_model=JobDetailResponse)
 async def get_job(
     job_id: str,
+    current_user: GsoUser = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> JobDetailResponse:
-    """Return job status. If completed, includes per-slide analysis results."""
+    """Return job status for the authenticated user."""
     job = await db.get(GsoJob, job_id)
     if not job:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Job not found",
-        )
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Job not found")
+
+    # Verify ownership via presentation
+    presentation = await db.get(GsoPresentation, job.presentation_id)
+    if not presentation or presentation.owner_id != current_user.id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Job not found")
 
     job_status = JobStatus(
         job_id=job.id,
@@ -62,7 +66,6 @@ async def get_job(
             {
                 "slide_index": r.slide_index,
                 "score": json.loads(r.score_json) if r.score_json else None,
-                "suggestions": json.loads(r.suggestions_json) if r.suggestions_json else None,
             }
             for r in analysis_rows
         ]
