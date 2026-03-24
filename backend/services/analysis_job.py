@@ -58,22 +58,22 @@ async def _run(
     result = await analyze_presentation(job_id, parsed)
 
     # Persist per-slide results
-    for idx, (score, suggestion) in enumerate(
-        zip(result.slide_scores, result.suggestions)
-    ):
+    for slide_result in result.slide_results:
         analysis_row = GsoAnalysisResult(
             job_id=job_id,
-            slide_index=idx,
-            score_json=score.model_dump_json(),
-            suggestions_json=suggestion.model_dump_json(),
+            slide_index=slide_result.slide_index,
+            score_json=slide_result.model_dump_json(),
+            suggestions_json="",  # unused this iteration
         )
         session.add(analysis_row)
 
-    # Mark job completed
+    # Store global fields on the job row
+    job.global_score = result.global_score
+    job.global_summary = result.global_summary
     job.status = "completed"
     job.finished_at = datetime.now(timezone.utc)
     await session.commit()
-    logger.info("Analysis job %s completed successfully.", job_id)
+    logger.info("Analysis job %s completed. Global score: %d", job_id, result.global_score)
 
 
 async def _mark_failed(

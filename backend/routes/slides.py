@@ -8,6 +8,8 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+from datetime import datetime
+from typing import Optional
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, status
 from pydantic import BaseModel
@@ -111,3 +113,49 @@ async def get_presentation(
         )
 
     return parse_presentation(json.loads(row.raw_json))
+
+
+class PresentationSummary(BaseModel):
+    id: str
+    google_presentation_id: str
+    title: str
+    slide_count: int
+    created_at: datetime
+    latest_job_status: Optional[str] = None
+    latest_job_id: Optional[str] = None
+
+
+@router.get("", response_model=list[PresentationSummary])
+async def list_presentations(
+    current_user: GsoUser = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> list[PresentationSummary]:
+    """List all presentations for the current user, most recent first."""
+    result = await db.execute(
+        select(GsoPresentation)
+        .where(GsoPresentation.owner_id == current_user.id)
+        .order_by(GsoPresentation.created_at.desc())
+    )
+    presentations = result.scalars().all()
+
+    summaries = []
+    for p in presentations:
+        job_result = await db.execute(
+            select(GsoJob)
+            .where(GsoJob.presentation_id == p.id)
+            .order_by(GsoJob.created_at.desc())
+            .limit(1)
+        )
+        latest_job = job_result.scalar_one_or_none()
+        summaries.append(
+            PresentationSummary(
+                id=p.id,
+                google_presentation_id=p.google_presentation_id,
+                title=p.title,
+                slide_count=p.slide_count,
+                created_at=p.created_at,
+                latest_job_status=latest_job.status if latest_job else None,
+                latest_job_id=latest_job.id if latest_job else None,
+            )
+        )
+    return summaries

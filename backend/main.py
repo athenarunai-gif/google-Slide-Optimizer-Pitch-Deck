@@ -15,7 +15,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from backend.config.settings import settings
 from backend.db.init_db import init_db
-from backend.routes import auth, health, jobs, slides
+from backend.routes import analysis, auth, health, jobs, slides
 
 logging.basicConfig(
     level=logging.DEBUG if settings.debug else logging.INFO,
@@ -54,3 +54,4 @@ app.include_router(health.router)
 app.include_router(auth.router)
 app.include_router(slides.router)
 app.include_router(jobs.router)
+app.include_router(analysis.router)
