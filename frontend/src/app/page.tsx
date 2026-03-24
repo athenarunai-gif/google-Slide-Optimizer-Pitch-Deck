@@ -1,9 +1,7 @@
-import { redirect } from "next/navigation";
+import { auth } from "../../auth"
+import { redirect } from "next/navigation"
 
-/**
- * Root route: redirect straight to /dashboard.
- * All substantive UI lives under /dashboard, /import, /history.
- */
-export default function RootPage() {
-  redirect("/dashboard");
+export default async function RootPage() {
+  const session = await auth()
+  redirect(session ? "/dashboard" : "/login")
 }
