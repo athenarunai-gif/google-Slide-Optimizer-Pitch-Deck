@@ -70,6 +70,8 @@ class GsoJob(Base):
     finished_at: Mapped[Optional[datetime]] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
+    global_score: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    global_summary: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
